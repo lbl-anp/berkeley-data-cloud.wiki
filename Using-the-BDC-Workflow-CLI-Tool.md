@@ -10,8 +10,9 @@ The BDC Workflow CLI a command-line interface for users to work with BDC workflo
 
 Run the bdc-auth tool to setup authentication for the bdc-workflow tool. 
 <pre>
-bdc-auth --username superuser --export /vagrant/bdc-auth_script.sh --host localhost
+sudo bdc-auth --username superuser --export /vagrant/bdc-auth_script.sh --host localhost
        (use your superuser password when prompted)
+sudo chmod 777 /vagrant/bdc-auth_script.sh
 source /vagrant/bdc-auth_script.sh
 </pre>
 
@@ -21,14 +22,19 @@ You may view a list of directories, workflows, processes or datasets accessible 
 <pre>
 bdc-workflow list directory 
 bdc-workflow list workflow
+</pre>
+
+For the next 2 commands, there will be a large number of processes and datasets output as there are processes and datasets used for internal testing that are still on the VM's database. 
+
+<pre>
 bdc-workflow list process
 bdc-workflow list dataset
 </pre>
 
 To display group or user access on a BDC entity: 
 <pre>
-bdc-workflow access --action list --type user --id /Global/LBL/TestWorkflow workflow
-bdc-workflow access --action list --type group --id /Global/LBL/TestWorkflow workflow
+bdc-workflow access --action list --type user --id /Global/LBL/KUT workflow
+bdc-workflow access --action list --type group --id /Global/LBL/KUT workflow
 </pre>
 
 ### Show workflow or processes or datasets: 
@@ -49,7 +55,11 @@ ID :               	/Global/LBL
 Owner :            	superuser
 Directory Name :   	LBL
 Parent Directory : 	/Global 
+</pre>
 
+For the next command, we need quotes for the "--id" field to avoid errors when typing "<" and ">" on the Linux command line.
+
+<pre>
 bdc-workflow show --id "/Global/LBL/KUT/KUTRates<0.1>" process
 
 ID : /Global/LBL/KUT/KUTRates<0.1>
@@ -70,39 +80,65 @@ Outputs :
 
 ### Create workflows and workflow directory
 
+Attempt to create a new directory:
 <pre>
-bdc-workflow create workflow --workflow_directory /Global/LBL --name TestWorkflow --description "My Test Workflow"
-*******************************************
-	Workflow created successfully.
-*******************************************
-
 bdc-workflow create directory --parent /Global/LBL --name TestDirectory
 *******************************************
 	Directory created successfully.
 *******************************************
 
+bdc-workflow create workflow --workflow_directory /Global/LBL/TestDirectory --name TestWorkflow --description "My Test Workflow"
+*******************************************
+	Workflow created successfully.
+*******************************************
+</pre>
+
+Now try to delete the created directory and see what happens:
+<pre>
+bdc-workflow delete --id /Global/LBL/TestDirectory directory
+*******************************************
+
+Data service encountered an error:
+	Operation not allowed.
+
+Possible reasons for this failure :
+	-The entity you are attempting to delete has child entities. Recursive deletes are not supported.
+	-The entity you hare attempting to delete has registered data associated with it.
+	 Deletion will cause data corruption.
+	-You are not allowed write access on the parent object and may not delete a child object.
+
+*******************************************
+</pre>
+
+Notice how this fails as the directory contains a child object (the test workflow we created). We need to delete the workflow permissions and the workflow first:
+
+<pre>
+bdc-workflow delete --id /Global/LBL/TestDirectory/TestWorkflow workflow
+*******************************************
+	Workflow deleted successfully.
+*******************************************
+</pre>
+
+And then successfully delete the directory:
+
+<pre>
 bdc-workflow delete --id /Global/LBL/TestDirectory directory
 *******************************************
 	Directory deleted successfully.
 *******************************************
-
-bdc-workflow delete --id /Global/LBL/TestWorkflow workflow
-*******************************************
-	Workflow deleted successfully.
-*******************************************
-
-</pre>
+</pre> 
 
 ### Setting and deleting permissions on a BDC entity: 
 
-To set user/group permissions, ensure that you use the action 'set' and pass a legal permissions string, for example:
+When processes and workflows are created, they're created without permissions. To set user/group permissions, ensure that you use the action 'set' and pass a legal permissions string, for example:
+
 <pre> 
-bdc-workflow access --action set --type user --target test_lbnl --permissions rw --id /Global/LBL/TestWorkflow workflow
+bdc-workflow access --action set --type user --target test_lbnl --permissions rw --id /Global/LBL/TestDirectory/TestWorkflow workflow
 *******************************************
 	Workflow permission set successfully.
 *******************************************
 
-bdc-workflow access --action set --type group --target SAIC2 --permissions rw --id /Global/LBL/TestWorkflow workflow
+bdc-workflow access --action set --type group --target SAIC2 --permissions rw --id /Global/LBL/TestDirectory/TestWorkflow workflow
 *******************************************
 	Workflow permission set successfully.
 *******************************************
@@ -110,7 +146,7 @@ bdc-workflow access --action set --type group --target SAIC2 --permissions rw --
 
 Listing the effects of the previous 2 commands, we can see: 
 <pre>
-bdc-workflow access --action list --type user --id /Global/LBL/TestWorkflow workflow
+bdc-workflow access --action list --type user --id /Global/LBL/TestDirectory/TestWorkflow workflow
 
 ID : /Global/LBL/TestWorkflow                               
 Type : User                                                  
@@ -118,7 +154,7 @@ Permissions : NAME             	PERMISSIONS
               superuser        	rwx                          
               test_lbnl        	rw    
 
-bdc-workflow access --action list --type group --id /Global/LBL/TestWorkflow workflow
+bdc-workflow access --action list --type group --id /Global/LBL/TestDirectory/TestWorkflow workflow
 
 ID : /Global/LBL/TestWorkflow                               
 Type : Group                                                 
@@ -196,8 +232,8 @@ To delete a group, use the delete command. If your group is already associated w
 
 In all cases of creating datasets, you need to create timesync datasets first. Otherwise the workflow service will throw an error. 
 
-For the case of creating them in command line you will obviously have to manage that manually. 
-In case of using a csv file, this will be managed for you by the CLI which will create all time-sync datasets first.
+For the case of creating them in single mode (i.e: one at a time) you will obviously have to manage that manually. 
+In case of using batch mode (i.e: using a csv file), this will be managed for you by the CLI which will create all time-sync datasets first.
  
 #### Create datasets in single mode: 
 
@@ -290,10 +326,10 @@ If there is a problem, the CLI will NOT roll back. You will need to update the c
 #### Deleting a dataset : 
 
 To delete a dataset, use the delete command and pass in the full dataset path. Note that you cannot delete a time-sync dataset if other datasets depend on it. 
-You may not delete a dataset if it's associated with a process or data. 
+You may not delete a dataset if it's associated with a process or data. Because the dataset we just created was not yet associated with any process, we can delete it as follows:
 
 <pre>
-[vagrant@vagrant unit]$ bdc-workflow delete --id "/ARES/LBL/AnomSensor/Sampling" dataset
+[vagrant@vagrant vagrant]$ bdc-workflow delete --id "/ARES/HeliSORDS/LBL/ExampleGroupWithSpatial/ExampleSpatialSyncDataset" dataset
 *******************************************
 	Dataset deleted successfully.
 *******************************************
@@ -303,7 +339,7 @@ You may not delete a dataset if it's associated with a process or data.
 
 #### Create process in single mode:
 
-Make sure you pass in the correct number of inputs, outputs and parent datasets (1 parent for each input).
+Make sure you pass in the correct number of inputs, outputs and parent datasets (1 parent for each input). Ensure the version (1.0 in the example below) is passed correctly in the ID field as it is required. 
 <pre>
 
 [vagrant@vagrant unit]$ bdc-workflow create process --id "/Global/LBL/KUT/SampleProcess<1.0>" --inputs /ARES/LBL/KUT/Timestamps /ARES/LBL/KUT/UGross --outputs /ARES/LBL/AnomSensor/SampleDataset /ARES/LBL/AnomSensor/Timestamps --parents "/Global/LBL/KUT/KUTRates<0.1>" "/Global/LBL/KUT/KUTRates<0.1>" 
